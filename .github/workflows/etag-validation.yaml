@@ -35,3 +35,21 @@ jobs:
               print('Confirmed baseline failure:', name)
           PY
           git restore pkg/api/controller.go
+      - name: Run the unchanged regression against the fix
+        run: go test -count=1 ./pkg/api -run '^TestController_ObjectsGetObjectHandler$'
+      - name: Run API and HTTP utility suites with race detection and vetting
+        run: go test -vet=all -race -count=1 ./pkg/api/... ./pkg/httputil/...
+      - name: Check source formatting and whitespace
+        run: |
+          test -z "$(gofmt -l pkg/api/controller.go pkg/api/controller_test.go)"
+          git diff --check 9ae6d089a08a369598b11b2e150a9569ae60337c
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Run repository-pinned Go lint for affected packages
+        run: go tool golangci-lint run --timeout=15m ./pkg/api/... ./pkg/httputil/...
