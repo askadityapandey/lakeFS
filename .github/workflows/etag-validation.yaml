@@ -1,0 +1,37 @@
+name: ETag contribution validation
+on:
+  push:
+    branches: [codex/validate-unquoted-etag-9342]
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Reproduce bare checksum failure on unchanged production code
+        shell: bash
+        run: |
+          git show 9ae6d089a08a369598b11b2e150a9569ae60337c:pkg/api/controller.go > pkg/api/controller.go
+          set +e
+          go test -json -count=1 ./pkg/api -run '^TestController_ObjectsGetObjectHandler$' > /tmp/etag-baseline.json
+          result=$?
+          set -e
+          cat /tmp/etag-baseline.json
+          test "$result" -eq 1
+          python3 - <<'PY'
+          import json
+          events = [json.loads(line) for line in open('/tmp/etag-baseline.json')]
+          failed = [e['Test'] for e in events if e.get('Action') == 'fail' and '/etag=' in e.get('Test', '')]
+          assert len(failed) == 4, failed
+          assert all('/etag="' not in name for name in failed), failed
+          for name in failed:
+              print('Confirmed baseline failure:', name)
+          PY
+          git restore pkg/api/controller.go
